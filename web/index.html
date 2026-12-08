@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Particles in a box: PBD vs XPBD</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --ink: #1d2430; --muted: #667085; --line: #dfe3ea;
+    --pbd: #d9822b; --xpbd: #2f6fb3;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  header { padding: 12px 16px 4px; }
+  h1 { font-size: 17px; margin: 0; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  main { padding: 8px 16px 24px; max-width: 1200px; margin: 0 auto; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 16px; }
+  .ctl { display: grid; grid-template-columns: 92px 1fr 56px; align-items: center; gap: 6px; }
+  .ctl label { color: var(--muted); font-size: 12px; }
+  .ctl output { font-variant-numeric: tabular-nums; font-size: 12px; text-align: right; }
+  .ctl input[type=range] { width: 100%; }
+  .group-title { grid-column: 1 / -1; font-size: 12px; font-weight: 600; margin-top: 4px; }
+  .group-title.pbd { color: var(--pbd); } .group-title.xpbd { color: var(--xpbd); }
+  .buttons { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+  button, select { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  button:active { background: #eef1f5; }
+  .sims { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .sim h2 { font-size: 14px; margin: 0 0 6px; }
+  .sim.pbd h2 { color: var(--pbd); } .sim.xpbd h2 { color: var(--xpbd); }
+  .sim canvas { width: 100%; aspect-ratio: 1; display: block; background: #fbfcfd; border: 1px solid var(--line); border-radius: 4px; }
+  .stats { display: grid; grid-template-columns: auto auto; gap: 0 10px; font-size: 12px; margin-top: 6px;
+           font-variant-numeric: tabular-nums; }
+  .stats span:nth-child(odd) { color: var(--muted); }
+  .plots { margin-top: 12px; }
+  .plots canvas { width: 100%; height: 420px; display: block; }
+  .legend { display: flex; gap: 16px; font-size: 12px; margin-bottom: 4px; }
+  .sw { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 5px; }
+  details { margin-top: 12px; }
+  details pre { white-space: pre-wrap; font: 13px/1.5 ui-monospace, Menlo, monospace; margin: 8px 0 0; }
+  .note { color: var(--muted); font-size: 12px; }
+  @media (max-width: 560px) { .sims { gap: 8px; } main { padding: 6px 8px 20px; } .plots canvas { height: 360px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Particles in a box: PBD vs XPBD</h1>
+  <p>Same initial state, same contacts and Gauss-Seidel order. Only the constraint update differs.</p>
+</header>
+<main>
+  <section class="panel controls" id="controls">
+    <div class="ctl"><label for="scenario">Scenario</label>
+      <select id="scenario" style="grid-column: 2 / 4">
+        <option value="rest">Rest: lattice on floor</option>
+        <option value="drop">Drop: lattice lifted 0.3 m</option>
+        <option value="gas">Gas: g = 0, random v</option>
+      </select></div>
+    <div class="ctl"><label for="n">Particles</label><input id="n" type="range" min="20" max="3000" step="10" value="600"><output id="n_out"></output></div>
+    <div class="ctl"><label for="radius">Radius (m)</label><input id="radius" type="range" min="0.01" max="0.06" step="0.0025" value="0.025"><output id="radius_out"></output></div>
+    <div class="ctl"><label for="gravity">Gravity</label><input id="gravity" type="range" min="0" max="30" step="0.01" value="9.81"><output id="gravity_out"></output></div>
+    <div class="ctl"><label for="substeps">Substeps S</label><input id="substeps" type="range" min="1" max="32" step="1" value="4"><output id="substeps_out"></output></div>
+    <div class="ctl"><label for="iterations">Iterations I</label><input id="iterations" type="range" min="1" max="64" step="1" value="4"><output id="iterations_out"></output></div>
+
+    <div class="group-title pbd">PBD</div>
+    <div class="ctl"><label for="k">Stiffness k</label><input id="k" type="range" min="0.01" max="1" step="0.01" value="0.2"><output id="k_out"></output></div>
+    <div class="ctl"><label for="kcorr">k′ = 1−(1−k)^(1/I)</label><input id="kcorr" type="checkbox" style="justify-self:start"><output id="kcorr_out"></output></div>
+
+    <div class="group-title xpbd">XPBD</div>
+    <div class="ctl"><label for="alpha">log₁₀ α (m/N)</label><input id="alpha" type="range" min="-10" max="-2" step="0.1" value="-5"><output id="alpha_out"></output></div>
+
+    <div class="buttons">
+      <button id="reset">Reset</button>
+      <button id="run">Pause</button>
+      <button id="stepBtn">Step</button>
+      <span class="note">Shading = total contact force on a particle, in particle weights. Leftmost α slider = rigid (α = 0).</span>
+    </div>
+  </section>
+
+  <section class="sims">
+    <div class="sim pbd panel"><h2>PBD</h2><canvas id="c0"></canvas><div class="stats" id="s0"></div></div>
+    <div class="sim xpbd panel"><h2>XPBD</h2><canvas id="c1"></canvas><div class="stats" id="s1"></div></div>
+  </section>
+
+  <section class="panel plots">
+    <div class="legend">
+      <span><span class="sw" style="background:var(--pbd)"></span>PBD</span>
+      <span><span class="sw" style="background:var(--xpbd)"></span>XPBD</span>
+      <span class="note">last 10 s</span>
+    </div>
+    <canvas id="plot"></canvas>
+  </section>
+
+  <details class="panel">
+    <summary>Update rules</summary>
+<pre>Per frame: h = dt / S. Per substep: predict x* = x + h v + h² g, build pair list, then I Gauss-Seidel sweeps
+over walls then pairs, then v = (x − x_prev) / h. Unit masses (w = 1).
+
+Pair:  C = |xᵢ − xⱼ| − 2r ≥ 0,  n = (xᵢ − xⱼ)/|xᵢ − xⱼ|,  Σw|∇C|² = 2
+Wall:  C = ±(x − plane) ≥ 0,                          Σw|∇C|² = 1
+
+PBD   (only if C &lt; 0)
+      Δλ = −k C / Σw|∇C|²                Δxᵢ = wᵢ ∇ᵢC Δλ
+      "Stiffness" k is per projection, so effective stiffness depends on k, I and S.
+      k′ correction removes the I dependence (Müller 2007); S dependence remains.
+
+XPBD  α̃ = α / h²
+      Δλ = (−C − α̃ λ) / (Σw|∇C|² + α̃),   λ ← max(0, λ + Δλ)   (λ reset each substep)
+      Δxᵢ = wᵢ ∇ᵢC Δλ
+      Converged, this is C = −α (λ/h²): a contact with compliance α carries force f = λ/h².
+      So under load f the steady overlap is α·f, independent of I and S once converged.
+
+Diagnostics
+      floor/weight = Σ λ_floor / h² (substep-averaged) / (N m g). For PBD the same sum of
+      corrections is reported; it also tends to 1 at rest by momentum balance.
+      α = 0 XPBD vs k = 1 PBD differ only in that XPBD may pull back a contact
+      it over-pushed earlier in the same substep (λ stays ≥ 0, but can decrease).</pre>
+  </details>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
